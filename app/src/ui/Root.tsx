@@ -97,10 +97,7 @@ export function Root({ services, initialSheet = null }: { services: Services; in
     setSheet(null);
   };
   const openScanner = () => setSheet({ kind: 'scanner' });
-  const removeProbe = (id: string) => {
-    manager.removeProbe(id);
-    if (store.probes.length === 0 && sheet?.kind === 'settings') setSheet(null);
-  };
+  const removeProbe = (id: string) => manager.removeProbe(id);
 
   const sheetContent = () => {
     switch (sheet?.kind) {
@@ -181,15 +178,15 @@ export function Root({ services, initialSheet = null }: { services: Services; in
       <View style={{ flex: 1, backgroundColor: c.bg }}>
         <Glow reached={active ? isReached(active) : false} />
         <SafeAreaView style={{ flex: 1 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 6, paddingBottom: 14 }}>
+            <Logo size={21} />
+            <Pressable accessibilityRole="button" accessibilityLabel="Settings" onPress={() => setSheet({ kind: 'settings' })}
+              style={{ width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: c.surface, borderWidth: 1, borderColor: c.line }}>
+              <Icon name="gearshape" size={21} color={c.fg2} weight={1.7} />
+            </Pressable>
+          </View>
           {monitoring && active ? (
             <>
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 6, paddingBottom: 14 }}>
-                <Logo size={21} />
-                <Pressable accessibilityRole="button" accessibilityLabel="Settings" onPress={() => setSheet({ kind: 'settings' })}
-                  style={{ width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: c.surface, borderWidth: 1, borderColor: c.line }}>
-                  <Icon name="gearshape" size={21} color={c.fg2} weight={1.7} />
-                </Pressable>
-              </View>
               <StatusPill status={status} />
               <FreshnessLine lastReadingAt={active.lastReadingAt} />
               <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
