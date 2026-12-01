@@ -27,7 +27,7 @@ export type Sheet =
   | { kind: 'meat'; probeId: string }
   | { kind: 'settings' }
   | { kind: 'identify'; device: DiscoveredDevice }
-  | { kind: 'capture'; device: DiscoveredDevice; unreadable: boolean; attempts?: IdentifyAttempt[] };
+  | { kind: 'capture'; device: DiscoveredDevice; unreadable: boolean; attempts?: IdentifyAttempt[]; retry?: number };
 
 const advertisementOf = (d: DiscoveredDevice): CaptureAdvertisement => ({
   name: d.advertisedName,
@@ -80,9 +80,11 @@ export function Root({ services, initialSheet = null }: { services: Services; in
 
   const captureDevice = sheet?.kind === 'capture' ? sheet.device : null;
   const captureAttempts = sheet?.kind === 'capture' ? sheet.attempts : undefined;
+  const captureRetry = sheet?.kind === 'capture' ? sheet.retry ?? 0 : 0;
   const capture = useMemo(
     () => (captureDevice ? services.createCapture(captureDevice.id, advertisementOf(captureDevice), captureAttempts) : null),
-    [captureDevice, captureAttempts, services],
+    // A retry makes a new session.
+    [captureDevice, captureAttempts, services, captureRetry],
   );
   const identifyDevice = sheet?.kind === 'identify' ? sheet.device : null;
   const identify = useMemo(
@@ -160,8 +162,11 @@ export function Root({ services, initialSheet = null }: { services: Services; in
         );
       case 'capture':
         return capture ? (
-          <CaptureSheet key={sheet.device.id} session={capture} deviceName={sheet.device.name} unreadable={sheet.unreadable}
-            onUpload={services.uploadCapture} onShare={services.shareCapture} onClose={close} />
+          <CaptureSheet key={`${sheet.device.id}/${captureRetry}`} session={capture} deviceName={sheet.device.name}
+            unreadable={sheet.unreadable} autoStart={captureRetry > 0}
+            onUpload={services.uploadCapture} onShare={services.shareCapture} onClose={close}
+            onUploaded={(document) => void services.pending.add(sheet.device.id, document.fingerprint.string)}
+            onRetry={() => setSheet({ ...sheet, retry: captureRetry + 1 })} />
         ) : null;
       default:
         return null;

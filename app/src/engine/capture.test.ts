@@ -2,7 +2,9 @@ import { createHash } from 'node:crypto';
 import { ProbeStore } from '../state/store';
 import { memoryStorage, recordingNotifier } from '../state/testSupport';
 import { createBackgroundWork } from './backgroundWork';
-import { CAPTURE_SECONDS, CaptureSession, EVENT_CAP, captureFileName } from './capture';
+import type { BleTransport } from './ble';
+import { CAPTURE_SECONDS, CONNECT_TIMEOUT_MS, CaptureSession, EVENT_CAP, captureFileName, captureOutcome } from './capture';
+import { uploadErrorMessage } from '../ui/captureCopy';
 import { SessionManager } from './sessionManager';
 import { fingerprintString } from './fingerprint';
 import { createSimulatedBle, simulatedUnknown } from './simulatedBle';
@@ -149,4 +151,121 @@ test('the session manager ignores a claimed device', async () => {
   expect(ble.isConnected(ID)).toBe(true);
   await session.end('stop');
   manager.stop();
+});
+
+describe('capture progress', () => {
+  const advertisement = simulatedUnknown(ID).advertisement;
+  const make = (ble: ReturnType<typeof createSimulatedBle>, transport = ble.transport) =>
+    new CaptureSession(transport, ID, advertisement, () => () => undefined, { app: 'a', ota: 'embedded', ios: '1' }, sha256);
+
+  test('steps go connecting, reading, listening; a quiet device is a success', async () => {
+    const ble = createSimulatedBle([simulatedUnknown(ID)]);
+    const session = make(ble);
+    const steps: string[] = [];
+    session.subscribe(() => {
+      const { step } = session.getSnapshot();
+      if (steps.at(-1) !== step) steps.push(step);
+    });
+    expect(session.getSnapshot().step).toBe('connecting');
+    session.start();
+    await settle();
+    expect(steps).toEqual(['connecting', 'reading', 'listening']);
+    expect(session.getSnapshot()).toMatchObject({
+      connected: true, servicesCount: 2, readsCount: 4, notifyingCount: 1, packets: 0, phase: 'recording',
+    });
+    expect(captureOutcome(session.getSnapshot())).toBe('quiet');
+    await session.end('stop');
+    expect(captureOutcome(session.getSnapshot())).toBe('quiet');
+    expect(session.getSnapshot().result).not.toBeNull();
+  });
+
+  test('live updates make it rich', async () => {
+    const ble = createSimulatedBle([simulatedUnknown(ID)]);
+    const session = make(ble);
+    session.start();
+    await settle();
+    ble.notify(ID, 'FFF2', '01');
+    expect(captureOutcome(session.getSnapshot())).toBe('rich');
+    await session.end('stop');
+  });
+
+  test('Bluetooth off ends at once and never connects', async () => {
+    const ble = createSimulatedBle([simulatedUnknown(ID)], 'poweredOff');
+    const session = make(ble);
+    session.start();
+    await settle();
+    expect(session.getSnapshot()).toMatchObject({ phase: 'done', failReason: 'bluetoothOff', result: null });
+    expect(captureOutcome(session.getSnapshot())).toBe('bluetoothOff');
+    expect(ble.calls.some((c) => c.startsWith('connect'))).toBe(false);
+  });
+
+  test('a device that never connects is unreachable after 15 s', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+    try {
+      const ble = createSimulatedBle([]);
+      const session = make(ble);
+      session.start();
+      await settle();
+      jest.advanceTimersByTime(CONNECT_TIMEOUT_MS - 1000);
+      await settle();
+      expect(session.getSnapshot().phase).toBe('recording');
+      jest.advanceTimersByTime(1000);
+      await settle();
+      expect(session.getSnapshot()).toMatchObject({ phase: 'done', failReason: 'unreachable', result: null });
+      expect(captureOutcome(session.getSnapshot())).toBe('unreachable');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('a disconnect before the layout is dropped; after it, quiet', async () => {
+    const ble = createSimulatedBle([simulatedUnknown(ID)]);
+    const stuck: BleTransport = { ...ble.transport, discover: () => new Promise(() => undefined) };
+    const early = make(ble, stuck);
+    early.start();
+    await settle();
+    ble.drop(ID);
+    await settle();
+    expect(early.getSnapshot()).toMatchObject({ phase: 'done', connected: true, servicesCount: 0 });
+    expect(captureOutcome(early.getSnapshot())).toBe('dropped');
+
+    const ble2 = createSimulatedBle([simulatedUnknown(ID)]);
+    const late = make(ble2);
+    late.start();
+    await settle();
+    ble2.drop(ID);
+    await settle();
+    expect(captureOutcome(late.getSnapshot())).toBe('quiet');
+    expect(late.getSnapshot().result).not.toBeNull();
+  });
+
+  test('no services ends as noServices and keeps the basic info', async () => {
+    const ble = createSimulatedBle([{ ...simulatedUnknown(ID), services: [] }]);
+    const session = make(ble);
+    session.start();
+    await settle();
+    expect(session.getSnapshot()).toMatchObject({ phase: 'done', failReason: 'noServices' });
+    expect(captureOutcome(session.getSnapshot())).toBe('noServices');
+    expect(session.getSnapshot().result).not.toBeNull();
+  });
+
+  test('no notify characteristics finishes right after the reads', async () => {
+    const device = simulatedUnknown(ID);
+    const quiet = {
+      ...device,
+      services: device.services.map((s) => ({ ...s, chars: s.chars.map((c) => ({ ...c, props: c.props.filter((p) => p !== 'notify') })) })),
+    };
+    const ble = createSimulatedBle([quiet]);
+    const session = make(ble);
+    session.start();
+    await settle();
+    expect(session.getSnapshot()).toMatchObject({ phase: 'done', notifyingCount: 0, step: 'listening' });
+    expect(captureOutcome(session.getSnapshot())).toBe('quiet');
+  });
+
+  test('plain upload messages', () => {
+    expect(uploadErrorMessage(new Error('Too many captures sent. Try again in an hour.'))).toMatch(/Too many uploads/);
+    expect(uploadErrorMessage(new Error('Send failed (HTTP 500).'))).toMatch(/didn't go through/);
+    expect(uploadErrorMessage(new TypeError('Network request failed'))).toMatch(/Couldn't reach BBQlaw/);
+  });
 });

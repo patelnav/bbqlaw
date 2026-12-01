@@ -2,6 +2,7 @@
 // and session code run over the simulated radio.
 import { createHash } from 'node:crypto';
 import { ADAPTERS, adapterById } from '../adapters';
+import { noMatchCopy } from '../ui/captureCopy';
 import { ProbeStore } from '../state/store';
 import { memoryStorage, recordingNotifier } from '../state/testSupport';
 import { createBackgroundWork } from './backgroundWork';
@@ -209,6 +210,14 @@ describe('trials', () => {
     expect(t.session.attempts.map((a) => [a.adapterId, a.result])).toEqual([
       ['thermopro-fff0', 'rejectedByUser'], ['ibbq-fff0', 'fail'],
     ]);
+  });
+
+  test('a device no adapter fits reports zero checked types and the new-model copy', async () => {
+    const t = setUp(simulatedUnknown(ID), {}, []);
+    await run(t);
+    expect(t.session.getSnapshot()).toMatchObject({ phase: 'noMatch', trials: 0 });
+    expect(noMatchCopy(0).title).toBe('This is a new model for BBQlaw');
+    expect(noMatchCopy(3).title).toBe('Checked 3 known types. None matched.');
   });
 
   test('a reading out of range fails at once', async () => {

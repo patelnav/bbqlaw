@@ -1,10 +1,11 @@
 // Identify an unknown thermometer (spec §6). Nothing connects or writes before
-// "Try protocols". Capture stays reachable from every step.
+// "Check compatibility". Recording stays reachable from every step.
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 import type { IdentifySession } from '../engine/identify';
 import { fahrenheitToCelsius, tempUnit } from '../state/temperature';
 import { font, useColors } from '../theme/tokens';
+import { noMatchCopy } from './captureCopy';
 import { PrimaryButton, SheetPage, card } from './components';
 
 export function IdentifySheet({ session, deviceName, celsius, onMatched, onCapture, onClose }: {
@@ -30,6 +31,7 @@ export function IdentifySheet({ session, deviceName, celsius, onMatched, onCaptu
   const capture = (title: string, kind: 'primary' | 'bordered' | 'ghost') => (
     <PrimaryButton title={title} kind={kind} fullWidth onPress={onCapture} />
   );
+  const noMatch = noMatchCopy(state.trials);
   const reading = state.readingF === null
     ? '—'
     : `${(celsius ? fahrenheitToCelsius(state.readingF) : state.readingF).toFixed(1)}${tempUnit(celsius)}`;
@@ -40,10 +42,10 @@ export function IdentifySheet({ session, deviceName, celsius, onMatched, onCaptu
         return (
           <>
             <Text style={body}>
-              BBQlaw will connect and try the thermometer protocols it knows. Only do this with your own thermometer.
+              BBQlaw will connect and check whether this works like a thermometer it already knows. Only do this with your own thermometer.
             </Text>
-            <PrimaryButton title="Try protocols" fullWidth onPress={() => session.start()} />
-            {capture('Record capture instead', 'bordered')}
+            <PrimaryButton title="Check compatibility" fullWidth onPress={() => session.start()} />
+            {capture('Record details instead', 'bordered')}
           </>
         );
       case 'confirm':
@@ -62,11 +64,9 @@ export function IdentifySheet({ session, deviceName, celsius, onMatched, onCaptu
       case 'noMatch':
         return (
           <>
-            <Text style={headline}>BBQlaw couldn't read this thermometer yet.</Text>
-            <Text style={[body, { textAlign: 'center' }]}>
-              None of the protocols it knows worked. A recording helps us add yours.
-            </Text>
-            {capture('Record capture', 'primary')}
+            <Text style={headline}>{noMatch.title}</Text>
+            <Text style={[body, { textAlign: 'center' }]}>{noMatch.body}</Text>
+            {capture('Record device details', 'primary')}
           </>
         );
       case 'error':
@@ -74,7 +74,7 @@ export function IdentifySheet({ session, deviceName, celsius, onMatched, onCaptu
           <>
             <Text style={[body, { color: c.danger, textAlign: 'center' }]}>{state.error}</Text>
             <PrimaryButton title="Try again" fullWidth onPress={() => session.start()} />
-            {capture('Record capture instead', 'bordered')}
+            {capture('Record details instead', 'bordered')}
           </>
         );
       default: {
@@ -87,13 +87,13 @@ export function IdentifySheet({ session, deviceName, celsius, onMatched, onCaptu
                 {docked ? 'Take the probe out of the base' : state.adapter ? `Trying ${state.adapter.name}…` : 'Connecting…'}
               </Text>
               {state.adapter && !docked ? (
-                <Text style={{ ...font.mono(13), color: c.fg3 }}>protocol {state.trial} of {state.trials}</Text>
+                <Text style={{ ...font.mono(13), color: c.fg3 }}>Checking {state.trial} of {state.trials}</Text>
               ) : null}
             </View>
             <Text style={[body, { textAlign: 'center' }]}>
-              {docked ? 'BBQlaw needs a live temperature to check.' : 'Each protocol takes up to 30 seconds. Keep the thermometer nearby.'}
+              {docked ? 'BBQlaw needs a live temperature to check.' : 'Each check takes up to 30 seconds. Keep the thermometer nearby.'}
             </Text>
-            {capture('Record capture instead', 'ghost')}
+            {capture('Record details instead', 'ghost')}
           </>
         );
       }
@@ -101,7 +101,7 @@ export function IdentifySheet({ session, deviceName, celsius, onMatched, onCaptu
   };
 
   return (
-    <SheetPage title="Find out how to read this thermometer" closeLabel="Close" onClose={onClose}>
+    <SheetPage title="Set up this thermometer" closeLabel="Close" onClose={onClose}>
       <Text style={{ ...font.ui(13, '600'), color: c.fg3, paddingBottom: 12 }}>{deviceName}</Text>
       <View style={{ gap: 14 }}>{content()}</View>
     </SheetPage>
