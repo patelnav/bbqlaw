@@ -2,6 +2,7 @@
 // reconnect, restoration, device alarm.
 import { LEGACY_ADAPTER_ID, type DiscoveredDevice, type ProbeStore } from '../state/store';
 import { alarmTargetF, shouldMuteBaseBuzzer, type AuthState } from '../state/probe';
+import type { KeyValueStorage } from '../state/persistence';
 import { restoreHint } from '../state/restoreHint';
 import type { HoldBackgroundWork } from './backgroundWork';
 import { resolveChars, routeValue, startAdapterSession, type ResolvedChar } from './adapterSession';
@@ -55,6 +56,7 @@ export class SessionManager {
     private holdBackgroundWork: HoldBackgroundWork,
     private clock: Clock = systemClock,
     private log: (message: string) => void = () => {},
+    private kv?: KeyValueStorage,
   ) {
     store.devices = {
       scheduleTargetSync: (id) => this.scheduleTargetSync(id),
@@ -310,6 +312,7 @@ export class SessionManager {
       services,
       chars: session.chars,
       clock: this.clock,
+      kv: this.kv,
       current,
       onEvent: (event) => this.handleHostEvent(session, event),
       onRuntime: (runtime) => {
@@ -391,6 +394,7 @@ export class SessionManager {
         }
         const wasReady = this.store.probes.some((p) => p.deviceId === id && p.authState === 'authed');
         this.store.mutateDevice(id, () => ({ authState: AUTH_STATE[status] }));
+        this.store.mutateDevice(id, () => ({ statusReason: reason ?? null }));
         if (status === 'ready') this.store.set({ lastError: null });
         if (status === 'failed' && reason !== undefined) this.store.set({ lastError: reason });
         if (status === 'ready' && !wasReady) {

@@ -15,21 +15,45 @@ export interface VectorStep {
 export interface VectorCase {
   name: string;
   nowMs?: number;
+  /** Per-device storage at the start. */
+  storage?: Record<string, string>;
   steps: VectorStep[];
   expect: {
     writes?: { char: string; hex: string; withResponse?: boolean }[];
     readings?: unknown[];
     battery?: unknown[];
     status?: string[];
+    /** The reasons of the status calls that had one, in order. */
+    reasons?: string[];
+    /** Storage at the end (only the listed keys are compared). */
+    storage?: Record<string, string>;
   };
 }
+
+// mulberry32: the same numbers on every run.
+function seededRandom(seed: number) {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Lets promise callbacks (adapter storage reads) run before the next step. */
+const flush = async () => {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+};
 
 function virtualClock(startMs: number) {
   let elapsed = 0;
   let sequence = 0;
   const timers: { due: number; sequence: number; fn: () => void }[] = [];
+  const random = seededRandom(1);
   const clock: Clock = {
     now: () => startMs + elapsed,
+    random,
     schedule(ms, fn) {
       const timer = { due: elapsed + ms, sequence: sequence++, fn };
       timers.push(timer);
@@ -55,13 +79,16 @@ function virtualClock(startMs: number) {
   return { clock, advance };
 }
 
-export function runVector(def: AdapterDef, testCase: VectorCase) {
+export async function runVector(def: AdapterDef, testCase: VectorCase) {
   const record = {
     writes: [] as { char: string; hex: string; withResponse: boolean }[],
     readings: [] as unknown[],
     battery: [] as unknown[],
     status: [] as string[],
+    reasons: [] as string[],
+    storage: {} as Record<string, string>,
   };
+  const data = new Map(Object.entries(testCase.storage ?? {}));
   const problems: string[] = [];
   const { clock, advance } = virtualClock(testCase.nowMs ?? 0);
   const runtime = createRuntime(
@@ -71,10 +98,19 @@ export function runVector(def: AdapterDef, testCase: VectorCase) {
         record.writes.push({ char: event.char, hex: toHex(event.bytes), withResponse: event.withResponse });
       } else if (event.type === 'reading') record.readings.push(event.reading);
       else if (event.type === 'battery') record.battery.push(event.battery);
-      else if (event.type === 'status') record.status.push(event.status);
+      else if (event.type === 'status') {
+        record.status.push(event.status);
+        if (event.reason !== undefined) record.reasons.push(event.reason);
+      }
       else if (event.type === 'exception') problems.push(event.message);
     },
     clock,
+    {
+      get: async (key) => data.get(key) ?? null,
+      set: async (key, value) => {
+        data.set(key, value);
+      },
+    },
   );
   for (const step of testCase.steps) {
     if (step.ready) runtime.ready();
@@ -86,8 +122,13 @@ export function runVector(def: AdapterDef, testCase: VectorCase) {
     else if (step.setBuzzer) runtime.setBuzzer(step.setBuzzer.channel, step.setBuzzer.muted);
     else if (typeof step.advance === 'number') advance(step.advance);
     else throw new Error(`unknown step ${JSON.stringify(step)}`);
+    await flush();
   }
+  record.storage = Object.fromEntries(data);
   if (problems.length > 0) throw new Error(problems.join('; '));
+  if (testCase.expect.storage) {
+    record.storage = Object.fromEntries(Object.keys(testCase.expect.storage).map((k) => [k, data.get(k) ?? '']));
+  }
   const expected = {
     ...testCase.expect,
     ...(testCase.expect.writes

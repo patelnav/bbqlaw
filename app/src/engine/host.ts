@@ -1,11 +1,13 @@
 // adapter-engine.md §7: the adapter host. The same file runs in the app and in jest.
-import type { AdapterDef, AdapterHost, AdapterInstance, AdapterStatus } from './types';
+import type { AdapterDef, AdapterHost, AdapterInstance, AdapterStatus, AdapterStorage } from './types';
 import { parseGattRef } from './uuid';
 
 export interface Clock {
   now(): number;
   /** Returns a cancel function. */
   schedule(ms: number, fn: () => void): () => void;
+  /** In [0, 1). Defaults to Math.random. */
+  random?(): number;
 }
 
 export const systemClock: Clock = {
@@ -15,6 +17,12 @@ export const systemClock: Clock = {
     return () => clearTimeout(timer);
   },
 };
+
+const MAX_KEY = 64;
+const MAX_VALUE = 1024;
+
+/** Storage that keeps nothing: every read is empty. */
+export const noStorage: AdapterStorage = { get: async () => null, set: async () => {} };
 
 export interface RecordedReading {
   channel: number;
@@ -90,6 +98,7 @@ export function createRuntime(
   def: AdapterDef,
   onEvent: (event: HostEvent) => void,
   clock: Clock = systemClock,
+  storage: AdapterStorage = noStorage,
 ): AdapterRuntime {
   const writable = new Set<string>();
   for (const entry of def.gatt.write) {
@@ -164,6 +173,34 @@ export function createRuntime(
       timers.add(cancel);
     },
     nowMs: () => clock.now(),
+    random: () => clock.random?.() ?? Math.random(),
+    storage: {
+      // After invalidate() a pending call never settles, so late work does nothing.
+      get: (key) =>
+        new Promise((resolve) => {
+          if (!alive) return;
+          if (typeof key !== 'string' || key.length > MAX_KEY) return resolve(null);
+          storage.get(key).then(
+            (value) => alive && resolve(typeof value === 'string' ? value : null),
+            () => alive && resolve(null),
+          );
+        }),
+      set: (key, value) =>
+        new Promise((resolve) => {
+          if (!alive) return;
+          if (typeof key !== 'string' || key.length > MAX_KEY || typeof value !== 'string' || value.length > MAX_VALUE) {
+            drop('storage.set: bad key or value');
+            return resolve();
+          }
+          storage.set(key, value).then(
+            () => alive && resolve(),
+            () => {
+              drop('storage.set: failed');
+              if (alive) resolve();
+            },
+          );
+        }),
+    },
     log: (message) => emit({ type: 'log', message: String(message) }),
   };
 

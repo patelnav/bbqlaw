@@ -62,6 +62,8 @@ export interface Probe {
   baseBattery: number | null;
   connection: ConnectionState;
   authState: AuthState;
+  /** Why the adapter is waiting or failed, for the user. */
+  statusReason: string | null;
   readingNote: string | null;
   advertisedName: string | null;
   lastReadingAt: number | null;

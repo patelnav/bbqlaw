@@ -1,7 +1,7 @@
 // Wires the engine to the native modules. One instance per JS runtime.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Application from 'expo-application';
-import { CryptoDigestAlgorithm, digestStringAsync } from 'expo-crypto';
+import { CryptoDigestAlgorithm, digestStringAsync, getRandomBytes } from 'expo-crypto';
 import * as Updates from 'expo-updates';
 import { AppState, Platform } from 'react-native';
 import { ADAPTERS } from './adapters';
@@ -13,6 +13,7 @@ import type { BleTransport } from './engine/ble';
 import { CaptureSession, type CaptureAdvertisement, type CaptureDocument } from './engine/capture';
 import { shareCaptureFile, writeCaptureFile } from './engine/captureFile';
 import { IdentifySession, type IdentifyAttempt } from './engine/identify';
+import { systemClock } from './engine/host';
 import { SessionManager } from './engine/sessionManager';
 import { uploadCapture } from './engine/upload';
 import { expoNotifier } from './state/expoNotifier';
@@ -38,7 +39,15 @@ export function createServices(platforms: Platforms) {
   const sha256 = (text: string) => digestStringAsync(CryptoDigestAlgorithm.SHA256, text);
   const log = (m: string) => console.log(`[ble] ${m}`);
   const holdBackgroundWork = createBackgroundWork(ble);
-  const manager = new SessionManager(ble, store, ADAPTERS, holdBackgroundWork, undefined, log);
+  // Adapters make pairing ids with this, so it uses the OS random source.
+  const clock = {
+    ...systemClock,
+    random: () => {
+      const bytes = getRandomBytes(4);
+      return new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0) / 4294967296;
+    },
+  };
+  const manager = new SessionManager(ble, store, ADAPTERS, holdBackgroundWork, clock, log, storage);
   const bridge = new BridgeClient(store, credentials, holdBackgroundWork);
   const ota = Updates.updateId && !Updates.isEmbeddedLaunch ? Updates.updateId : 'embedded';
 
@@ -56,6 +65,8 @@ export function createServices(platforms: Platforms) {
         adapters: ADAPTERS,
         fingerprints: FINGERPRINTS,
         sha256,
+        clock,
+        kv: storage,
         claim: (id) => manager.claim(id),
         onNoMatch: (fingerprint) => void pending.add(device.id, fingerprint),
         log,

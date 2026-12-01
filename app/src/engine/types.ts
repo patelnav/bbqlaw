@@ -15,6 +15,12 @@ export interface BatteryPatch {
   channel?: number | null;
 }
 
+/** Per-device string storage. Keys and values are plain strings. A late result after the session ends never arrives. */
+export interface AdapterStorage {
+  get(key: string): Promise<string | null>;
+  set(key: string, value: string): Promise<void>;
+}
+
 /** The only API an adapter has (adapter-engine.md §7). */
 export interface AdapterHost {
   write(char: string, bytes: ArrayLike<number>): void;
@@ -24,6 +30,9 @@ export interface AdapterHost {
   status(status: AdapterStatus, reason?: string): void;
   after(ms: number, fn: () => void): void;
   nowMs(): number;
+  /** Like Math.random(): a number in [0, 1). */
+  random(): number;
+  storage: AdapterStorage;
   log(message: string): void;
 }
 

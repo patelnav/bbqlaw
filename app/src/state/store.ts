@@ -145,6 +145,7 @@ export class ProbeStore {
       baseBattery: null,
       connection: 'connecting',
       authState: 'none',
+      statusReason: null,
       readingNote: null,
       advertisedName,
       lastReadingAt: null,
@@ -314,6 +315,7 @@ export class ProbeStore {
       targetReached: false,
       readingNote: null,
       authState: 'none',
+      statusReason: null,
     }));
   }
 

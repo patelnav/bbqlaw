@@ -3,7 +3,8 @@
 // sessions and by identify trials.
 import type { BleTransport, CharProp, DiscoveredService } from './ble';
 import { createRuntime, type AdapterRuntime, type Clock, type HostEvent } from './host';
-import type { AdapterDef } from './types';
+import type { KeyValueStorage } from '../state/persistence';
+import type { AdapterDef, AdapterStorage } from './types';
 import { canonicalUUID, parseGattRef } from './uuid';
 
 export interface ResolvedChar {
@@ -48,6 +49,8 @@ export interface AdapterSessionOptions {
   services: DiscoveredService[];
   chars: Map<string, ResolvedChar>;
   clock: Clock;
+  /** Where adapters keep per-device strings. Without it they keep nothing. */
+  kv?: KeyValueStorage;
   /** False after a disconnect or reset: late work then does nothing. */
   current: () => boolean;
   onEvent: (event: HostEvent) => void;
@@ -60,6 +63,13 @@ export interface AdapterSessionOptions {
 }
 
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** Per-device view of the app storage, namespaced by adapter id and device id. */
+export function adapterStorage(kv: KeyValueStorage | undefined, adapterId: string, deviceId: string): AdapterStorage | undefined {
+  if (!kv) return undefined;
+  const name = (key: string) => `bbqlaw.adapter.${adapterId}.${deviceId}.${key}`;
+  return { get: (key) => kv.getItem(name(key)), set: (key, value) => kv.setItem(name(key), value) };
+}
 
 /** Routes host events: writes go to the radio, the rest to `onEvent`. */
 export async function startAdapterSession(o: AdapterSessionOptions): Promise<void> {
@@ -82,6 +92,7 @@ export async function startAdapterSession(o: AdapterSessionOptions): Promise<voi
         .catch((e) => o.log(`write ${event.char}: ${errorText(e)}`));
     },
     o.clock,
+    adapterStorage(o.kv, adapter.id, deviceId),
   );
   o.onRuntime(runtime);
 

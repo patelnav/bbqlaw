@@ -4,6 +4,7 @@
 import { resolveChars, routeValue, startAdapterSession, type ResolvedChar } from './adapterSession';
 import type { BleEvents, BleTransport, DiscoveredService } from './ble';
 import { fingerprintString, type Sha256 } from './fingerprint';
+import type { KeyValueStorage } from '../state/persistence';
 import { systemClock, type AdapterRuntime, type Clock, type HostEvent } from './host';
 import {
   DOCKED_EXTRA_MS, TRIAL_MS, candidates, emptyScore, isDockedPass, isLivePass, scoreReading, type Score,
@@ -43,6 +44,7 @@ export interface IdentifyDeps {
   /** No protocol matched: remember the device for "New support — tap to retry". */
   onNoMatch: (fingerprint: string) => void;
   clock?: Clock;
+  kv?: KeyValueStorage;
   log?: (message: string) => void;
 }
 
@@ -230,6 +232,7 @@ export class IdentifySession {
         services,
         chars,
         clock: this.clock,
+        kv: this.deps.kv,
         current: () => active,
         onEvent,
         onRuntime: (created) => (runtime = created),

@@ -80,6 +80,7 @@ export function HeroTemp({ probe, celsius }: { probe: Probe; celsius: boolean })
   const shown = formatTemp(reached ? probe.targetF : probe.tempF, celsius);
   const docked = probe.mode === 'docked';
   const connected = probe.connection === 'connected';
+  const reason = probe.authState === 'waiting' || probe.authState === 'failed' ? probe.statusReason : null;
   const ambient = probe.capabilities.includes('ambient') && probe.ambientF !== null ? probe.ambientF : null;
   return (
     <View style={{ alignItems: 'center', gap: 4, paddingVertical: 8 }}>
@@ -121,7 +122,7 @@ export function HeroTemp({ probe, celsius }: { probe: Probe; celsius: boolean })
           </View>
           <Text style={{ ...font.display(26), color: c.fg2 }}>{docked ? 'Docked' : connected ? 'No reading' : 'No probe'}</Text>
           <Text style={{ ...font.ui(14, '500'), color: c.fg3, textAlign: 'center' }}>
-            {docked ? 'Probe in the base / charging' : connected ? 'Take the probe out to read' : 'Not connected'}
+            {reason ?? (docked ? 'Probe in the base / charging' : connected ? 'Take the probe out to read' : 'Not connected')}
           </Text>
         </>
       )}
