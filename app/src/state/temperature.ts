@@ -5,6 +5,13 @@ export function formatTemp(f: number | null, celsius: boolean): string {
   return String(Math.round(celsius ? fahrenheitToCelsius(f) : f));
 }
 
+export function formatTempTenths(f: number | null, celsius: boolean): string {
+  if (f === null) return '—';
+  const temp = celsius ? fahrenheitToCelsius(f) : f;
+  const tenths = Math.round(Math.abs(temp) * 10);
+  return (Math.sign(temp) * tenths / 10).toFixed(1);
+}
+
 export const tempUnit = (celsius: boolean) => (celsius ? '°C' : '°F');
 
 export function toGo(tempF: number, targetF: number, celsius: boolean): number {

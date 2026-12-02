@@ -6,7 +6,7 @@ import Svg, { Defs, LinearGradient, Path, Stop } from 'react-native-svg';
 import {
   colorString, cookLabel, hasTarget, isReached, type Probe,
 } from '../state/probe';
-import { formatTemp, relativeAge, tempUnit, toGo } from '../state/temperature';
+import { formatTemp, formatTempTenths, relativeAge, tempUnit, toGo } from '../state/temperature';
 import { font, radius, useColors } from '../theme/tokens';
 import { Caps, Hairline, PrimaryButton, TargetSlider, card } from './components';
 import { Icon } from './icons';
@@ -77,7 +77,8 @@ function TickGauge({ temp, target }: { temp: number; target: number }) {
 export function HeroTemp({ probe, celsius }: { probe: Probe; celsius: boolean }) {
   const c = useColors();
   const reached = isReached(probe);
-  const shown = formatTemp(reached ? probe.targetF : probe.tempF, celsius);
+  const shown = reached ? formatTemp(probe.targetF, celsius) : formatTempTenths(probe.tempF, celsius);
+  const [whole, tenth] = shown.split('.');
   const docked = probe.mode === 'docked';
   const connected = probe.connection === 'connected';
   const reason = probe.authState === 'waiting' || probe.authState === 'failed' ? probe.statusReason : null;
@@ -93,7 +94,7 @@ export function HeroTemp({ probe, celsius }: { probe: Probe; celsius: boolean })
           {reached ? <Icon name="sealCheck" size={32} color={c.ember} /> : null}
           <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 2 }}>
             <Text numberOfLines={1} adjustsFontSizeToFit style={{ ...font.display(96), lineHeight: 114, fontVariant: ['tabular-nums'], color: hasTarget(probe) ? c.ember : c.fg1 }}>
-              {shown}
+              {whole}{tenth !== undefined ? <Text style={{ fontSize: 48 }}>.{tenth}</Text> : null}
             </Text>
             <Text style={{ ...font.display(30, '700'), color: c.fg3, marginTop: 14 }}>{tempUnit(celsius)}</Text>
           </View>
